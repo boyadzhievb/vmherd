@@ -4,6 +4,27 @@ All notable releases are documented here.
 
 ---
 
+## v0.5.0
+
+**2026-12-28** — `up` refuses missing share folders, names the failed step on every distro, and links to an image URL guide
+
+### Changed
+- **`vmherd up`, `reload` and `restart` refuse to start when a share's host folder doesn't exist.** This used to fail inside QEMU after `up` had already created the key, network and domain, with a misleading "check that libvirtd is running" hint. `restart` could also leave a running VM stopped. Now each command stops before changing anything and lists every missing folder at once: the VM, the `host` value, the resolved path and a `mkdir -p` command to fix it. A dangling symlink on the path is named as such. `status`, `down`, `destroy` and `ssh` still work with a missing folder. vmherd does not create the folder for you (there is no Vagrant-style `create: true`).
+- `vmherd init` writes a comment above `images:` that links to the new image guide, [docs/images.md](docs/images.md). The guide lists each vendor's image directory, which file to pick, the 9p and Fedora build-number traps, and the URLs that CI boots.
+
+### Fixed
+- **`vmherd up` names the failed provisioning step on every distro.** vmherd used to look for its failure lines only in the last 20 lines of the guest's cloud-init log. On Ubuntu resolute, Fedora 44/45, Debian trixie and Arch, later SSH host-key output pushed them out, so `up` reported only "cloud-init reported an error". vmherd now searches the whole log.
+- Debian's `genericcloud` image has no 9p (it uses a trimmed cloud kernel). `vmherd up` now says so and suggests `shared_folders: []`, as it already did for Rocky and AlmaLinux.
+- `vmherd pull` rejects checksum files whose hashes aren't hex, and refuses vendor listings or checksum files larger than 1 MiB.
+
+### Development
+- Every release checks the image URLs in `docs/images.md` before it builds (`cmd/image-urls-check`, which is not included in the release archives).
+- An end-to-end test runs the CLI lifecycle on eight distros, from `up` to `destroy`, and checks that nothing is left behind. Pull requests run it on Ubuntu noble; pushes to main and a nightly run cover all eight distros.
+- Nightly acceptance scenarios deploy the Terramino app on one VM and across several VMs.
+- The current behaviour is described as OpenSpec specs in `openspec/specs/`, and each scenario names the test that proves it.
+
+---
+
 ## v0.4.2
 
 **2026-11-11** — `reload` no longer loses a VM when its image can't be downloaded; built with Go 1.27.4
