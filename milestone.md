@@ -503,7 +503,7 @@ Note: the default network name collision is handled under M1.2.
   - **Done when:** The total threshold is ≥ 60% and the `cmd/vmherd` floor is enforced in CI.
 
 - [x] **M3.11 — Herdfile comment that points to an image URL guide on GitHub; release checks the URLs** · Med
-  - **OpenSpec change:** [`image-url-guidance`](openspec/changes/image-url-guidance/) (checklist and results in its `tasks.md`).
+  - **OpenSpec change:** [`image-url-guidance`](openspec/changes/archive/2026-12-28-image-url-guidance/) (checklist and results in its `tasks.md`).
   - **Files:** the `vmherd init` Herdfile template (`internal/config/`), `internal/config/images.go`, new `docs/images.md` (the guide), `README.md` (references the guide), `scripts/release.sh`, `.github/workflows/release.yml`, a small URL checker
   - **Problem:** Users have no way to find the right URL for an image. `vmherd init` writes URLs for only 4 images (ubuntu noble/resolute, fedora 44/45). The README names 10 and says "add the vendor's image URL" for the other 6, without saying where to look or which file to pick. Vendors publish several variants (Debian `genericcloud` has no 9p, as M1.20 found; Rocky `GenericCloud` vs `EC2`), and Fedora's file names pin a build number.
   - **How Vagrant does it:** `vagrant box add ubuntu/noble` looks the name up in HCP Vagrant Cloud, so users never see a URL, at the cost of depending on that registry (EOL Nov 2026). vmherd has no registry on purpose, so it tells users where the vendors publish.

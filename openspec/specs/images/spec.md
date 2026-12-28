@@ -46,7 +46,7 @@ Before downloading, vmherd SHALL check the image URL and, when the vendor answer
 - **Test:** internal/image/TestCheckImageURLAvailable
 
 ### Requirement: Verified during download
-vmherd SHALL find the vendor's checksum file in the image's directory listing (names containing SUM, SHA256 or SHA512), SHALL compute the SHA-256 or SHA-512 hash while downloading, and SHALL move the file into the cache only when the hash matches. Lines for other files, including near-matches of the file name, SHALL never be used.
+vmherd SHALL find the vendor's checksum file in the image's directory listing (names containing SUM, SHA256 or SHA512), SHALL compute the SHA-256 or SHA-512 hash while downloading, and SHALL move the file into the cache only when the hash matches. Lines for other files, including near-matches of the file name, and hashes that are not 64 or 128 hex digits SHALL never be used. A directory listing or checksum file larger than 1 MiB SHALL fail the download instead of being read cut off.
 
 #### Scenario: Checksum discovery
 - **WHEN** the vendor directory links `SHA256SUMS` or `<file>.SHA256` (Arch style)
@@ -67,6 +67,11 @@ vmherd SHALL find the vendor's checksum file in the image's directory listing (n
 - **WHEN** the downloaded bytes don't match the vendor hash
 - **THEN** nothing is added to the cache and the error shows both hashes and suggests `vmherd pull` again
 - **Test:** none yet — can use the TLS test server TestCheckImageURLAvailable already uses
+
+#### Scenario: Malformed hash or oversize vendor file
+- **WHEN** a checksum line's hash is not 64 or 128 hex digits (e.g. it holds terminal escape codes), or the listing or checksum file is larger than 1 MiB
+- **THEN** that line is not used, and an oversize file fails the download saying it is larger than the limit
+- **Test:** internal/image/TestParseChecksumLineRejectsNonHexHash, internal/image/TestOversizeVendorResponseFails
 
 ### Requirement: Local cache
 Verified images SHALL be cached in `~/.vmherd/images/` as `<distro>-<codename>-<file>`. A cached image SHALL be used without downloading again, and leftover temporary files from interrupted downloads SHALL be removed before the next download.
