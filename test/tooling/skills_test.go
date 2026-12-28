@@ -1,6 +1,7 @@
 // Package tooling checks the developer tooling and docs in the repository
-// (Claude Code skills, the image URL guide docs/images.md and its links), not
-// vmherd behaviour. It needs no libvirt and runs in CI.
+// (Claude Code skills, the image URL guide docs/images.md and its links, the
+// release download names and the README install text), not vmherd
+// behaviour. It needs no libvirt and runs in CI.
 package tooling
 
 import (

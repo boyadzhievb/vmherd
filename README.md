@@ -18,10 +18,15 @@ Download the latest release from [GitHub Releases](https://github.com/boyadzhiev
 | Linux ARM64 | [vmherd-linux-arm64.tar.gz](https://github.com/boyadzhievb/vmherd/releases/latest/download/vmherd-linux-arm64.tar.gz) |
 
 ```bash
-# Example: download and install (amd64)
-curl -fsSL https://github.com/boyadzhievb/vmherd/releases/latest/download/vmherd-linux-amd64.tar.gz | tar xz
-sudo mv vmherd /usr/local/bin/
+# Example: download, verify and install (amd64)
+curl -fsSLO https://github.com/boyadzhievb/vmherd/releases/latest/download/vmherd-linux-amd64.tar.gz \
+  && curl -fsSLO https://github.com/boyadzhievb/vmherd/releases/latest/download/vmherd-linux-amd64.tar.gz.sha256 \
+  && sha256sum -c vmherd-linux-amd64.tar.gz.sha256 \
+  && tar xzf vmherd-linux-amd64.tar.gz \
+  && sudo install -m 0755 vmherd /usr/local/bin/vmherd
 ```
+
+To pin a version, use the versioned files (`vmherd-<tag>-linux-<arch>.tar.gz` and its `.sha256`) on the [Releases](https://github.com/boyadzhievb/vmherd/releases) page.
 
 ### From source
 
@@ -59,6 +64,8 @@ Make sure your user is in the `libvirt` group:
 sudo usermod -aG libvirt $USER
 # Log out and back in for the group change to take effect
 ```
+
+vmherd runs some commands through `sudo`: every `virsh` call, `qemu-img`, the disk and cloud-init seed files under `/var/lib/libvirt/images`, `vmherd console-log`, and SSH tunnels for host ports below 1024. In a terminal, sudo asks for your password. Scripts, CI and `ssh host vmherd …` have no terminal, so sudo can't ask and those commands fail: they need passwordless sudo for these commands. Dropping sudo for libvirt calls is planned (M2.8).
 
 ## Quick Start
 
