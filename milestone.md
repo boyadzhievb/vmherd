@@ -19,7 +19,7 @@ This is a remediation plan, separate from the product roadmap milestones.
 | Milestone | Theme | Items | Done |
 |---|---|---|---|
 | M0 | Unblock tooling, stop data loss and host compromise | 10 | 10 |
-| M1 | Correctness of existing features | 21 | 21 |
+| M1 | Correctness of existing features | 22 | 21 |
 | M2 | Structure: state, abstractions, deduplication | 9 | 0 |
 | M3 | Supply chain, SSH trust, CI | 11 | 1 |
 | M4 | LLM infrastructure (`CLAUDE.md`, `.claude/`, OpenSpec) | 9 | 3 |
@@ -337,6 +337,15 @@ Note: the default network name collision is handled under M1.2.
   - **Fix:** before any domain is defined, `up` (and `reload`) check every share's host path. A missing path fails with its VM, host path and recovery hint (create the folder, or remove the share), and no domain or disk is left behind. Whether to also offer Vagrant's `create: true` is decided in the proposal.
   - **Done when:** a unit test, written first, fails on today's code for a missing share folder. `up` on m4800 with a missing share folder exits non-zero, names the folder, and leaves no domain behind.
   - **Result (2026-11-18):** `up` (right after picking the VMs), `reload` (before destroying) and `restart` (before stopping; found in review, it used to leave a running VM stopped) run `config.CheckSharedFolderHostPathsExist` and exit 1 naming each VM, the `host` value, the resolved path and a shell-quoted `mkdir -p` hint; a dangling symlink on the path is named instead. Every problem is listed at once; loading still accepts a missing folder. No `create: true` (user's choice), otherwise as Vagrant. Test first: `TestCheckSharedFolderHostPathsExist` failed to compile, its symlink and quoting rows failed on the first version, and `TestCheckReloadPrerequisitesStopsWhenShareFolderMissing` against the old `reload.go` tried to download the image and named no folder. New e2e `TestUpRefusesMissingShareFolder` passed in CI ([run 44346368121](https://github.com/boyadzhievb/vmherd/actions/runs/44346368121), 0.11 s, nothing created).
+
+- [ ] **M1.22 — The release check rejects `./` checksum links, so v0.5.0 wasn't published** · High
+  - **OpenSpec change:** [`checksum-link-resolution`](openspec/changes/checksum-link-resolution/) (checklist and results in its `tasks.md`).
+  - **Files:** `internal/image/download.go` (`extractChecksumLinksFromHTML`), `internal/imageurls/` tests and testdata
+  - **Found by:** the v0.5.0 release run ([run 52301113979](https://github.com/boyadzhievb/vmherd/actions/runs/52301113979), 2026-12-28). `image-urls` reported both Fedora rows FAILED with "the directory listing links no checksum file in that directory", so `build` and `release` were skipped. The same check passed on the Mac 30 minutes earlier.
+  - **Problem:** `download.fedoraproject.org` redirects to a nearby mirror. 8 of 12 US mirrors sampled link the checksum file as `href="./Fedora-Cloud-44-1.7-x86_64-CHECKSUM"`; the Bulgarian mirrors the Mac gets use a plain file name. vmherd joins the directory URL and the href as strings, giving `…/images/./Fedora-…-CHECKSUM`, and the release checker's directory filter refuses any path that `path.Clean` changes. `vmherd pull` doesn't apply that filter, and the mirrors answer the `./` path with 200 (checked with `curl --path-as-is`), so pull works. An Arch-style `./<image>.SHA256` link also loses its "own file first" place, because that match compares the raw href.
+  - **How Vagrant does it:** Vagrant never parses a directory listing. The checksum comes from the box's metadata, or from `box_download_checksum` set by the user. vmherd has no registry, so it discovers checksums itself and has to resolve links like a browser.
+  - **Fix:** resolve each href with `net/url` `ResolveReference` against the image's directory URL, and match the own file by the resolved file name. The directory filter and the host check stay as they are.
+  - **Done when:** a checker test with a recorded `./` listing, written first, fails with today's "links no checksum file" error and passes after the fix. The link tests cover plain, `./`, absolute-path and `../` hrefs, and the existing outside-directory tests still pass. v0.5.1's `image-urls` job passes in CI.
 
 ---
 
