@@ -437,6 +437,7 @@ Note: the default network name collision is handled under M1.2.
   - **Done when:** `httptest` cases cover the timeout, the HTTPS→HTTP redirect, and an uppercase checksum.
   - **Note (2026-11-18, M3.11 review):** `internal/imageurls` (the release URL checker) already has an HTTPS-only `CheckRedirect` with a hop limit and a request timeout; `vmherd pull` still uses `http.DefaultClient`. Share that policy here.
   - **Note (2026-11-18, M3.11 second review):** three older `pull` issues for this item: absolute-path hrefs in a listing resolve to `dir//pub/…` (`extractChecksumLinksFromHTML`); pull accepts checksum links outside the image directory (the checker refuses them); `defer func() { _ = resp.Body.Close() }()` swallows close errors in download.go.
+  - **Note (2026-12-28, M1.22):** the first of those is handled by M1.22, which resolves hrefs with `net/url` `ResolveReference`, so an absolute path no longer gives `dir//pub/…`. Pull still has no directory filter, and the close error is still swallowed; both stay with this item.
 
 - [ ] **M3.2 — Make the cache safe under concurrent use** · Low
   - **Files:** `internal/image/download.go:33,330`

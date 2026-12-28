@@ -75,8 +75,8 @@ func checksumURLsInDirectory(linkedChecksumURLs []string, directoryURL string) [
 }
 
 // isDirectlyInDirectory reports whether a checksum URL names a file directly
-// in directoryURL: same HTTPS host, no query or fragment, and a decoded path
-// that is already clean, has no backslash, and whose parent is the directory.
+// in directoryURL: same HTTPS host, no userinfo, query or fragment, and a
+// decoded path that is clean, has no backslash, and whose parent is the directory.
 // Percent-encoded '../' or '/' therefore can't reach another directory.
 func isDirectlyInDirectory(linkedURL, directoryURL string) bool {
 	parsedLink, linkError := url.Parse(linkedURL)
@@ -84,7 +84,7 @@ func isDirectlyInDirectory(linkedURL, directoryURL string) bool {
 	if linkError != nil || directoryError != nil {
 		return false
 	}
-	if parsedLink.Scheme != "https" || parsedLink.Host != parsedDirectory.Host || parsedLink.RawQuery != "" || parsedLink.Fragment != "" {
+	if parsedLink.Scheme != "https" || parsedLink.Host != parsedDirectory.Host || parsedLink.User != nil || parsedLink.RawQuery != "" || parsedLink.Fragment != "" {
 		return false
 	}
 	decodedPath := parsedLink.Path

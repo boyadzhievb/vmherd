@@ -8,7 +8,9 @@ import (
 	"hash"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -197,7 +199,11 @@ func readDirectoryChecksumLinks(httpClient *http.Client, baseURL, imageFilename 
 		return nil, "", fmt.Errorf("cannot read directory listing: %w", err)
 	}
 
-	return extractChecksumLinksFromHTML(string(data), baseURL, imageFilename), resp.Request.URL.String(), nil
+	checksumURLs, extractError := extractChecksumLinksFromHTML(string(data), baseURL, imageFilename)
+	if extractError != nil {
+		return nil, "", extractError
+	}
+	return checksumURLs, resp.Request.URL.String(), nil
 }
 
 // maxVendorTextFileSize is the most vmherd reads of a directory listing or a
@@ -267,12 +273,16 @@ func extractHrefTargets(htmlContent string) []string {
 	}
 }
 
-// extractChecksumLinksFromHTML returns absolute checksum-file URLs from an
-// HTML directory listing: the image's own <image>.<hash> file first, then
-// SHA256, SHA512 and generic lists. Only links on the listing's HTTPS host are
-// kept, so a tampered listing can't redirect verification elsewhere.
-func extractChecksumLinksFromHTML(htmlContent, baseURL, imageFilename string) []string {
-	baseHost := extractHostFromURL(baseURL)
+// extractChecksumLinksFromHTML returns a listing's checksum-file URLs, each once:
+// the image's own <image>.<hash> file in baseURL first, then SHA256, SHA512 and
+// generic lists. Links resolve against baseURL (the Herdfile or guide URL, not
+// the mirror) and are kept only on its HTTPS host and without userinfo.
+func extractChecksumLinksFromHTML(htmlContent, baseURL, imageFilename string) ([]string, error) {
+	parsedBase, baseError := url.Parse(baseURL)
+	if baseError != nil {
+		return nil, fmt.Errorf("cannot parse the image directory URL %s: %w — "+
+			"check the image URL it was taken from (Herdfile images: entry or image guide row)", baseURL, baseError)
+	}
 	upperImagePrefix := strings.ToUpper(imageFilename) + "."
 	var ownFileURLs, sha256URLs, sha512URLs, genericURLs []string
 
@@ -281,17 +291,15 @@ func extractChecksumLinksFromHTML(htmlContent, baseURL, imageFilename string) []
 		if !isChecksumFileName(upperLink) {
 			continue
 		}
-
-		absoluteURL := linkTarget
-		if !strings.HasPrefix(linkTarget, "http") {
-			absoluteURL = baseURL + linkTarget
-		}
-		if !strings.HasPrefix(absoluteURL, "https://") || extractHostFromURL(absoluteURL) != baseHost {
+		resolvedURL, onBaseHost := resolveLinkOnBaseHost(parsedBase, linkTarget)
+		if !onBaseHost {
 			continue
 		}
+		absoluteURL := resolvedURL.String()
+		upperResolvedName := strings.ToUpper(path.Base(resolvedURL.Path))
 
 		switch {
-		case imageFilename != "" && strings.HasPrefix(upperLink, upperImagePrefix):
+		case imageFilename != "" && strings.HasPrefix(upperResolvedName, upperImagePrefix) && isDirectlyInBaseDirectory(resolvedURL, parsedBase):
 			ownFileURLs = append(ownFileURLs, absoluteURL)
 		case strings.Contains(upperLink, "SHA256"):
 			sha256URLs = append(sha256URLs, absoluteURL)
@@ -302,19 +310,48 @@ func extractChecksumLinksFromHTML(htmlContent, baseURL, imageFilename string) []
 		}
 	}
 
-	result := append(ownFileURLs, sha256URLs...)
-	result = append(result, sha512URLs...)
-	return append(result, genericURLs...)
+	rankedURLs := append(ownFileURLs, sha256URLs...)
+	rankedURLs = append(rankedURLs, sha512URLs...)
+	return keepFirstOccurrences(append(rankedURLs, genericURLs...)), nil
 }
 
-// extractHostFromURL returns the host portion of an HTTPS URL.
-func extractHostFromURL(rawURL string) string {
-	withoutScheme := strings.TrimPrefix(rawURL, "https://")
-	slashIndex := strings.Index(withoutScheme, "/")
-	if slashIndex == -1 {
-		return withoutScheme
+// resolveLinkOnBaseHost resolves an href against the directory URL as a
+// browser does (RFC 3986: "./", "../", absolute paths, full URLs). It reports
+// false for an href that doesn't parse, resolves off the base's HTTPS host,
+// or carries userinfo.
+func resolveLinkOnBaseHost(parsedBase *url.URL, linkTarget string) (*url.URL, bool) {
+	parsedLink, linkError := url.Parse(linkTarget)
+	if linkError != nil {
+		return nil, false
 	}
-	return withoutScheme[:slashIndex]
+	resolvedURL := parsedBase.ResolveReference(parsedLink)
+	if resolvedURL.Scheme != "https" || resolvedURL.Host != parsedBase.Host || resolvedURL.User != nil {
+		return nil, false
+	}
+	return resolvedURL, true
+}
+
+// isDirectlyInBaseDirectory reports whether a resolved link names a file
+// directly in the base directory: its decoded path is clean (no "..", also
+// percent-encoded) and its parent is the base path (no encoded "/").
+func isDirectlyInBaseDirectory(resolvedURL, parsedBase *url.URL) bool {
+	decodedPath := resolvedURL.Path
+	return path.Clean(decodedPath) == decodedPath && path.Dir(decodedPath) == path.Clean(parsedBase.Path)
+}
+
+// keepFirstOccurrences returns the URLs in order with later duplicates
+// removed, e.g. "SHA256SUMS" and "./SHA256SUMS" resolved to one URL.
+func keepFirstOccurrences(rankedURLs []string) []string {
+	alreadyKept := make(map[string]bool, len(rankedURLs))
+	uniqueURLs := make([]string, 0, len(rankedURLs))
+	for _, rankedURL := range rankedURLs {
+		if alreadyKept[rankedURL] {
+			continue
+		}
+		alreadyKept[rankedURL] = true
+		uniqueURLs = append(uniqueURLs, rankedURL)
+	}
+	return uniqueURLs
 }
 
 // fetchChecksumFromURL downloads a checksum file and extracts the expected

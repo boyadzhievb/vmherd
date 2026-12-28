@@ -163,8 +163,9 @@ func newInlineVendorServer(t *testing.T, bodiesByPath map[string]string) (*httpt
 }
 
 // TestChecksumLinksOutsideDirectoryIgnored checks that checksum files linked
-// from another directory (../, percent-encoded ../, an absolute URL elsewhere
-// on the host) can't vouch for an image, although the server would serve them.
+// from another directory (../, percent-encoded ../, an absolute URL or path
+// elsewhere on the host) can't vouch for an image, although the server would
+// serve them.
 func TestChecksumLinksOutsideDirectoryIgnored(t *testing.T) {
 	checksumListingImage := ubuntuImageHash + " *noble-server-cloudimg-amd64.img\n"
 	for _, outsideLink := range []string{
@@ -172,6 +173,7 @@ func TestChecksumLinksOutsideDirectoryIgnored(t *testing.T) {
 		"%2e%2e%2f44%2fSHA256SUMS",
 		"..%2F44%2FSHA256SUMS",
 		testServerOriginPlaceholder + "/other/SHA256SUMS",
+		"/other/SHA256SUMS",
 	} {
 		t.Run(outsideLink, func(t *testing.T) {
 			server, checker, countRequests := newInlineVendorServer(t, map[string]string{
@@ -197,6 +199,7 @@ func TestChecksumLinksOutsideDirectoryIgnored(t *testing.T) {
 		directoryURL + "..\\44\\SHA256SUMS",
 		directoryURL + "SHA256SUMS?x=1",
 		"https://other.test/images/45/SHA256SUMS",
+		"https://user:pw@vendor.test/images/45/SHA256SUMS",
 	} {
 		if keptURLs := checksumURLsInDirectory([]string{linkedURL}, directoryURL); len(keptURLs) != 0 {
 			t.Errorf("checksumURLsInDirectory kept %q, want it rejected", linkedURL)

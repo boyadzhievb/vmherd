@@ -129,6 +129,22 @@ func TestCheckReportsCurrentURL(t *testing.T) {
 	}
 }
 
+// TestCheckAcceptsDotSlashChecksumLink checks that a mirror listing linking
+// its CHECKSUM file as "./<file>" (most US Fedora mirrors) is read as the file
+// in the image's directory, so the image is reported current.
+func TestCheckAcceptsDotSlashChecksumLink(t *testing.T) {
+	server, checker := newRecordedVendorServer(t)
+	guideImage := GuideImage{Name: "fedora:45", URL: server.URL + "/fedora-dotslash/45/" + fedoraNewFilename}
+
+	checkResult := checker.CheckImage(guideImage)
+	if checkResult.Status != StatusCurrent || checkResult.Err != nil {
+		t.Fatalf("CheckImage status = %s, error = %v, want current", checkResult.Status, checkResult.Err)
+	}
+	if checkResult.Checksum.Hash != fedoraNewHash || checkResult.Checksum.Algorithm != "sha256" {
+		t.Errorf("checksum = %+v, want sha256 %s", checkResult.Checksum, fedoraNewHash)
+	}
+}
+
 // TestCheckFailsOnVendorError checks that a 5xx answer and a timeout fail the
 // check naming the URL, and that Run then writes nothing.
 func TestCheckFailsOnVendorError(t *testing.T) {

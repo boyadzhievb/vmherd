@@ -22,11 +22,22 @@ const archStyleListing = `<a href="../">../</a>
 <a href="Arch-Linux-x86_64-cloudimg.qcow2.SHA256.sig">x</a>
 <a href="Arch-Linux-x86_64-cloudimg.qcow2.sig">x</a>`
 
+// mustExtractChecksumLinks is extractChecksumLinksFromHTML for a base URL
+// that parses: it fails the test on an error.
+func mustExtractChecksumLinks(t *testing.T, htmlContent, baseURL, imageFilename string) []string {
+	t.Helper()
+	links, err := extractChecksumLinksFromHTML(htmlContent, baseURL, imageFilename)
+	if err != nil {
+		t.Fatalf("extractChecksumLinksFromHTML(%s): %v", baseURL, err)
+	}
+	return links
+}
+
 // TestExtractChecksumLinksArchStyle checks that per-image .SHA256 files are
 // found, the image's own file is tried first and signatures are skipped.
 func TestExtractChecksumLinksArchStyle(t *testing.T) {
 	baseURL := "https://mirror.example/images/latest/"
-	links := extractChecksumLinksFromHTML(archStyleListing, baseURL, archImageFilename)
+	links := mustExtractChecksumLinks(t, archStyleListing, baseURL, archImageFilename)
 	want := []string{
 		baseURL + "Arch-Linux-x86_64-cloudimg.qcow2.SHA256",
 		baseURL + "Arch-Linux-x86_64-basic.qcow2.SHA256",
@@ -42,10 +53,103 @@ func TestExtractChecksumLinksSumsLists(t *testing.T) {
 	baseURL := "https://mirror.example/dir/"
 	listing := `<a href="CHECKSUM">x</a><a href="SHA512SUMS">x</a><a href="SHA256SUMS">x</a>
 <a href="SHA256SUMS.gpg">x</a><a href="https://evil.example/SHA256SUMS">x</a><a href="image.qcow2">x</a>`
-	links := extractChecksumLinksFromHTML(listing, baseURL, "image.qcow2")
+	links := mustExtractChecksumLinks(t, listing, baseURL, "image.qcow2")
 	want := []string{baseURL + "SHA256SUMS", baseURL + "SHA512SUMS", baseURL + "CHECKSUM"}
 	if strings.Join(links, "\n") != strings.Join(want, "\n") {
 		t.Errorf("links = %q, want %q", links, want)
+	}
+}
+
+// TestExtractChecksumLinksResolvesRelativeForms checks that each href is
+// resolved against the directory as a browser does: plain, "./" and
+// absolute-path links name the same file, "../" is resolved, the scheme is
+// lower-cased, and links to another host (also scheme-relative), with
+// userinfo, or that don't parse as a URL are dropped.
+func TestExtractChecksumLinksResolvesRelativeForms(t *testing.T) {
+	baseURL := "https://mirror.example/pub/fedora/45/images/"
+	for _, testCase := range []struct {
+		linkTarget string   // href in the listing
+		wantLinks  []string // checksum URLs expected from it
+	}{
+		{"SHA256SUMS", []string{baseURL + "SHA256SUMS"}},
+		{"./SHA256SUMS", []string{baseURL + "SHA256SUMS"}},
+		{"/pub/fedora/45/images/SHA256SUMS", []string{baseURL + "SHA256SUMS"}},
+		{"../SHA256SUMS", []string{"https://mirror.example/pub/fedora/45/SHA256SUMS"}},
+		{"https://other.example/SHA256SUMS", nil},
+		{"%zzSHA256SUMS", nil},
+		{"//other.example/SHA256SUMS", nil},
+		{"HTTPS://mirror.example/pub/fedora/45/images/SHA256SUMS", []string{baseURL + "SHA256SUMS"}},
+		{"https://user:pw@mirror.example/pub/fedora/45/images/SHA256SUMS", nil},
+	} {
+		t.Run(testCase.linkTarget, func(t *testing.T) {
+			listing := `<a href="` + testCase.linkTarget + `">x</a>`
+			links := mustExtractChecksumLinks(t, listing, baseURL, "image.qcow2")
+			if strings.Join(links, "\n") != strings.Join(testCase.wantLinks, "\n") {
+				t.Errorf("links = %q, want %q", links, testCase.wantLinks)
+			}
+		})
+	}
+}
+
+// TestExtractChecksumLinksOwnFileWithDotSlash checks that the image's own
+// .SHA256 file is tried first when the listing links it as "./<file>" after
+// another image's .SHA256 file.
+func TestExtractChecksumLinksOwnFileWithDotSlash(t *testing.T) {
+	baseURL := "https://mirror.example/images/latest/"
+	dotSlashListing := strings.ReplaceAll(archStyleListing, `href="Arch-`, `href="./Arch-`)
+	links := mustExtractChecksumLinks(t, dotSlashListing, baseURL, archImageFilename)
+	want := []string{
+		baseURL + "Arch-Linux-x86_64-cloudimg.qcow2.SHA256",
+		baseURL + "Arch-Linux-x86_64-basic.qcow2.SHA256",
+	}
+	if strings.Join(links, "\n") != strings.Join(want, "\n") {
+		t.Errorf("links = %q, want %q", links, want)
+	}
+}
+
+// TestExtractChecksumLinksOwnFileOnlyInDirectory checks that an <image>.SHA256
+// link resolving outside the image's directory isn't ranked as the image's
+// own file ahead of the directory's SHA256SUMS.
+func TestExtractChecksumLinksOwnFileOnlyInDirectory(t *testing.T) {
+	baseURL := "https://mirror.example/images/latest/"
+	for _, testCase := range []struct {
+		linkTarget  string // href to the image's .SHA256 file outside the directory
+		resolvedURL string // the URL it resolves to
+	}{
+		{"../44/images/" + archImageFilename + ".SHA256", "https://mirror.example/images/44/images/" + archImageFilename + ".SHA256"},
+		{"/elsewhere/" + archImageFilename + ".SHA256", "https://mirror.example/elsewhere/" + archImageFilename + ".SHA256"},
+		{"a%2F" + archImageFilename + ".SHA256", baseURL + "a%2F" + archImageFilename + ".SHA256"},
+	} {
+		t.Run(testCase.linkTarget, func(t *testing.T) {
+			listing := `<a href="SHA256SUMS">x</a><a href="` + testCase.linkTarget + `">x</a>`
+			links := mustExtractChecksumLinks(t, listing, baseURL, archImageFilename)
+			want := []string{baseURL + "SHA256SUMS", testCase.resolvedURL}
+			if strings.Join(links, "\n") != strings.Join(want, "\n") {
+				t.Errorf("links = %q, want %q", links, want)
+			}
+		})
+	}
+}
+
+// TestExtractChecksumLinksDeduplicates checks that hrefs resolving to the same
+// URL ("SHA256SUMS" and "./SHA256SUMS") give that URL once.
+func TestExtractChecksumLinksDeduplicates(t *testing.T) {
+	baseURL := "https://mirror.example/pub/fedora/45/images/"
+	listing := `<a href="SHA256SUMS">x</a><a href="./SHA256SUMS">x</a>`
+	links := mustExtractChecksumLinks(t, listing, baseURL, "image.qcow2")
+	want := []string{baseURL + "SHA256SUMS"}
+	if strings.Join(links, "\n") != strings.Join(want, "\n") {
+		t.Errorf("links = %q, want %q", links, want)
+	}
+}
+
+// TestExtractChecksumLinksRejectsUnparsableBase checks that a directory URL
+// that doesn't parse fails with an error naming it, instead of giving no links.
+func TestExtractChecksumLinksRejectsUnparsableBase(t *testing.T) {
+	unparsableBaseURL := "https://mirror.example/%zz/"
+	links, err := extractChecksumLinksFromHTML(`<a href="SHA256SUMS">x</a>`, unparsableBaseURL, "image.qcow2")
+	if err == nil || !strings.Contains(err.Error(), unparsableBaseURL) {
+		t.Errorf("links = %q, error = %v; want an error naming %s", links, err, unparsableBaseURL)
 	}
 }
 
@@ -128,7 +232,7 @@ func TestExtractChecksumLinksSkipsUnsupportedAlgorithms(t *testing.T) {
 	listing := `<a href="archlinux-x86_64.iso">x</a><a href="b2sums.txt">x</a><a href="sha256sums.txt">x</a>
 <a href="MD5SUMS">x</a><a href="SHA1SUMS">x</a><a href="archlinux-x86_64.iso.sha1">x</a><a href="BLAKE2SUMS">x</a>
 <a href="SHA384SUMS">x</a><a href="SHA224SUMS">x</a>`
-	links := extractChecksumLinksFromHTML(listing, baseURL, "archlinux-x86_64.iso")
+	links := mustExtractChecksumLinks(t, listing, baseURL, "archlinux-x86_64.iso")
 	want := []string{baseURL + "sha256sums.txt"}
 	if strings.Join(links, "\n") != strings.Join(want, "\n") {
 		t.Errorf("links = %q, want %q", links, want)
