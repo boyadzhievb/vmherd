@@ -4,6 +4,18 @@ All notable releases are documented here.
 
 ---
 
+## v0.5.1
+
+**2026-12-28** — Checksum links on Fedora mirrors are read correctly; the first published release with the v0.5.0 changes
+
+v0.5.0 was tagged but never published: the release check of its image URLs failed on Fedora (see Fixed), so no binaries were built. v0.5.1 contains every v0.5.0 change below, plus these fixes.
+
+### Fixed
+- **Checksum links in a vendor's directory listing are resolved as a browser resolves them.** `download.fedoraproject.org` sends each request to a nearby mirror, and most US mirrors link the checksum file as `./Fedora-Cloud-…-CHECKSUM`. vmherd glued that onto the directory URL as `…/images/./…`, and the release check refused it, so v0.5.0 wasn't published. `vmherd pull` was not affected on the mirrors tested, but now gets clean URLs too. Links are still checked against the host of the image URL in your Herdfile, not the mirror's.
+- `vmherd pull` refuses checksum links that carry a user name or password (`https://user:pw@host/…`), and tries an image's own `<image>.SHA256` file first only when it is in the image's directory.
+
+---
+
 ## v0.5.0
 
 **2026-12-28** — `up` refuses missing share folders, names the failed step on every distro, and links to an image URL guide
